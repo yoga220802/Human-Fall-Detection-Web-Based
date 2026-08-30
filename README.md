@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FallGuard Web Dashboard
 
-## Getting Started
+Frontend Next.js untuk prototype *privacy-preserving fall detection*. Aplikasi ini belum menjalankan model inference; ia menyediakan UI dan kontrak integrasi API untuk backend FastAPI di laptop, PC RTX 5050, atau cloud.
 
-First, run the development server:
+## Jalankan lokal
 
 ```bash
+npm install
+copy .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Buka `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Mengarahkan ke backend
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Ubah `.env.local`, kemudian jalankan ulang aplikasi.
 
-## Learn More
+```env
+NEXT_PUBLIC_API_BASE_URL=https://api.example.com
+NEXT_PUBLIC_WS_BASE_URL=wss://api.example.com
+```
 
-To learn more about Next.js, take a look at the following resources:
+Kontrak placeholder tersedia di `src/lib/api.ts`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `GET /health` untuk cek ketersediaan
+- `GET /status` untuk informasi runtime/model
+- `POST /inference/sessions` untuk membuat sesi realtime
+- `WS /ws/inference/{sessionId}` untuk frame/event inference
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Selama backend belum tersedia, dashboard akan menampilkan status offline secara aman.
