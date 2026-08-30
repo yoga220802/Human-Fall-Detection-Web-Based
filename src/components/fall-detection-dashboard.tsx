@@ -7,6 +7,7 @@ import { runtimeConfig } from "@/lib/config";
 type ViewMode = "rgb" | "skeleton" | "side-by-side";
 type BackendState = "checking" | "online" | "offline";
 type RealtimeState = "idle" | "connecting" | "connected" | "error";
+type CameraOption = { deviceId: string; label: string };
 
 const modes: { id: ViewMode; label: string; description: string }[] = [
   { id: "rgb", label: "RGB", description: "Raw camera feed" },
@@ -52,6 +53,9 @@ export function FallDetectionDashboard() {
   const [sourceLabel, setSourceLabel] = useState("No input selected");
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [cameras, setCameras] = useState<CameraOption[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState("");
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -70,7 +74,33 @@ export function FallDetectionDashboard() {
     }
   }, []);
 
+  const loadCameras = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      setCameraError("Camera selection is not supported by this browser.");
+      return;
+    }
+
+    try {
+      const videoInputs = (await navigator.mediaDevices.enumerateDevices())
+        .filter((device) => device.kind === "videoinput")
+        .map((device, index) => ({
+          deviceId: device.deviceId,
+          label: device.label || `Camera ${index + 1}`,
+        }));
+      setCameras(videoInputs);
+      setSelectedCameraId((current) => current || videoInputs[0]?.deviceId || "");
+      setCameraError(videoInputs.length ? null : "No camera was detected.");
+    } catch {
+      setCameraError("Unable to read the available cameras.");
+    }
+  }, []);
+
   useEffect(() => { void checkBackend(); }, [checkBackend]);
+  useEffect(() => {
+    void loadCameras();
+    navigator.mediaDevices?.addEventListener("devicechange", loadCameras);
+    return () => navigator.mediaDevices?.removeEventListener("devicechange", loadCameras);
+  }, [loadCameras]);
   useEffect(() => {
     if (stream && videoRef.current) {
       videoRef.current.srcObject = stream;
@@ -84,14 +114,22 @@ export function FallDetectionDashboard() {
 
   const startCamera = async () => {
     try {
+      setCameraError(null);
       streamRef.current?.getTracks().forEach((track) => track.stop());
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-      streamRef.current = stream;
-      setStream(stream);
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: selectedCameraId ? { deviceId: { exact: selectedCameraId } } : { facingMode: "user" },
+        audio: false,
+      });
+      streamRef.current = nextStream;
+      setStream(nextStream);
       setVideoUrl(null);
-      setSourceLabel("Live camera");
+      const activeCameraId = nextStream.getVideoTracks()[0]?.getSettings().deviceId;
+      if (activeCameraId) setSelectedCameraId(activeCameraId);
+      void loadCameras();
+      setSourceLabel(cameras.find((camera) => camera.deviceId === activeCameraId)?.label ?? "Live camera");
     } catch {
       setSourceLabel("Camera permission is required");
+      setCameraError("Allow camera access, then select a camera and try again.");
     }
   };
 
@@ -160,9 +198,21 @@ export function FallDetectionDashboard() {
               <div className="absolute bottom-4 right-4 rounded-lg border border-white/[.1] bg-slate-950/70 px-2.5 py-1.5 text-xs text-slate-300 backdrop-blur">Privacy mode: {mode === "rgb" ? "off" : "on"}</div>
             </div>
             <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex gap-2"><button onClick={() => void startCamera()} className="inline-flex items-center gap-2 rounded-xl bg-white/[.08] px-3.5 py-2.5 text-sm text-slate-200 transition hover:bg-white/[.14]"><CameraGlyph />Use camera</button><button onClick={() => uploadRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl bg-white/[.05] px-3.5 py-2.5 text-sm text-slate-300 transition hover:bg-white/[.1]"><UploadGlyph />Upload video</button><input ref={uploadRef} onChange={handleUpload} accept="video/*" type="file" className="hidden" /></div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex min-w-[190px] items-center gap-2 rounded-xl border border-white/[.08] bg-black/20 px-3 text-sm text-slate-300">
+                  <CameraGlyph />
+                  <select aria-label="Choose camera" value={selectedCameraId} onChange={(event) => setSelectedCameraId(event.target.value)} className="h-10 min-w-0 flex-1 cursor-pointer appearance-none bg-transparent pr-1 text-sm outline-none">
+                    {cameras.length === 0 ? <option value="">No camera found</option> : cameras.map((camera) => <option key={camera.deviceId} value={camera.deviceId} className="bg-slate-900">{camera.label}</option>)}
+                  </select>
+                </label>
+                <button onClick={() => void loadCameras()} title="Refresh camera list" className="rounded-xl bg-white/[.05] px-3 py-2.5 text-xs text-slate-400 transition hover:bg-white/[.1]">Refresh</button>
+                <button onClick={() => void startCamera()} className="inline-flex items-center gap-2 rounded-xl bg-white/[.08] px-3.5 py-2.5 text-sm text-slate-200 transition hover:bg-white/[.14]"><CameraGlyph />Use camera</button>
+                <button onClick={() => uploadRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl bg-white/[.05] px-3.5 py-2.5 text-sm text-slate-300 transition hover:bg-white/[.1]"><UploadGlyph />Upload video</button>
+                <input ref={uploadRef} onChange={handleUpload} accept="video/*" type="file" className="hidden" />
+              </div>
               <button onClick={isRunning ? stopRealtime : () => void startRealtime()} disabled={realtime === "connecting"} className="rounded-xl bg-emerald-300 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-200 disabled:cursor-wait disabled:opacity-60">{buttonText}</button>
             </div>
+            {cameraError && <p className="px-4 pb-4 text-xs text-amber-200/80">{cameraError}</p>}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
